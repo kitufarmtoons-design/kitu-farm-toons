@@ -140,8 +140,8 @@ def get_audio_envelope(mp3_path):
     return np.abs(samples), duration
 
 def load_character_pair(prefix):
-    closed_path = f"assets/{prefix}_closed.png"
-    open_path = f"assets/{prefix}_open.png"
+    closed_path = f"assets/{prefix}_closed.jpeg"
+    open_path = f"assets/{prefix}_open.jpeg"
     closed_img = Image.open(closed_path).convert("RGBA")
     open_img = Image.open(open_path).convert("RGBA") if os.path.exists(open_path) else closed_img
     return closed_img, open_img
@@ -281,7 +281,7 @@ async def main():
     episode_num = len(history) + 1
 
     outline, is_teen_arc = generate_episode_outline(history[-20:], episode_num)
-    bg_img = Image.open("assets/bg_farm.png").convert("RGBA")
+    bg_img = Image.open("assets/bg_farm.jpeg").convert("RGBA")
     sprites = {
         "kitu_child": load_character_pair("kitu_child"),
         "kitu_teen": load_character_pair("kitu_teen"),
