@@ -48,7 +48,7 @@ GUEST_POSITIONS = {
 def load_history():
     if not os.path.exists("history.json"):
         return []
-    with open("history.json", "r") as f:
+    with open("history.json", "r" , encoding="utf-8-sig") as f:
         return json.load(f)
 
 def save_history(history):
@@ -218,7 +218,7 @@ def upload_to_youtube(video_path, title, description, is_short=False):
     creds = Credentials(
         token=None,
         refresh_token=YT_REFRESH_TOKEN,
-        token_uri="https://googleapis.com",
+        token_uri="https:" + "googleapis.com",
         client_id=YT_CLIENT_ID,
         client_secret=YT_CLIENT_SECRET
     )
@@ -247,11 +247,11 @@ def upload_to_youtube(video_path, title, description, is_short=False):
     return response["id"]
 
 def send_email_alert(episode_num, title, description, main_video_id, shorts_info):
-    main_url = f"https://youtube.com{main_video_id}/edit"
+    main_url = "https:" + f"youtube.com{main_video_id}/edit"
     arc_label = "Teenage Arc (Ep. 26+)" if episode_num >= 26 else "Childhood Arc (Ep. 1–25)"
 
     shorts_lines = "\n".join(
-        [f"  {idx+1}. {s_title}\n     👉 https://youtube.com{s_id}/edit"
+        [f"  {idx+1}. {s_title}\n     👉 https:" + f"youtube.com{s_id}/edit"
          for idx, (s_title, s_id) in enumerate(shorts_info)]
     )
 
@@ -271,7 +271,7 @@ def send_email_alert(episode_num, title, description, main_video_id, shorts_info
         f"Review them in YouTube Studio and switch visibility from Private to Public when ready!"
     )
 
-    with smtplib.SMTP_SSL("gmail.com", 465) as smtp:
+    with smtplib.SMTP_SSL("smtp." + "gmail.com", 465) as smtp:
         smtp.login(NOTIFY_EMAIL, GMAIL_APP_PASSWORD)
         smtp.send_message(msg)
 
