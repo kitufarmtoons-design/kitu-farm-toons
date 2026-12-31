@@ -94,7 +94,7 @@ def generate_episode_outline(past_titles, episode_num):
     }}
     """
     res = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash",
         contents=prompt,
         config=types.GenerateContentConfig(response_mime_type="application/json")
     )
@@ -119,7 +119,7 @@ def generate_chapter_lines(chapter_num, chapter_theme, episode_title, is_teen_ar
     }}
     """
     res = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash",
         contents=prompt,
         config=types.GenerateContentConfig(response_mime_type="application/json")
     )
