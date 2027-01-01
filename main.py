@@ -106,7 +106,7 @@ def generate_episode_outline(past_titles, episode_num):
       ]
     }}
     """
-return ask_gemini(prompt), is_teen_arc
+    return ask_gemini(prompt), is_teen_arc
 
 def generate_chapter_lines(chapter_num, chapter_theme, episode_title, is_teen_arc):
     age_note = "teenage inventor cat" if is_teen_arc else "curious young kitten"
@@ -126,7 +126,7 @@ def generate_chapter_lines(chapter_num, chapter_theme, episode_title, is_teen_ar
       ]
     }}
     """
-return ask_gemini(prompt)
+    return ask_gemini(prompt)
 
 async def create_voice_line(text, cfg, out_path):
     communicate = edge_tts.Communicate(text, cfg["voice"], rate=cfg["rate"], pitch=cfg["pitch"])
