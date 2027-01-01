@@ -222,7 +222,7 @@ def upload_to_youtube(video_path, title, description, is_short=False):
     creds = Credentials(
         token=None,
         refresh_token=YT_REFRESH_TOKEN,
-        token_uri="https:" + "googleapis.com",
+        token_uri="https:" + "//oauth2." + "googleapis.com" + "/token",
         client_id=YT_CLIENT_ID,
         client_secret=YT_CLIENT_SECRET
     )
@@ -251,11 +251,11 @@ def upload_to_youtube(video_path, title, description, is_short=False):
     return response["id"]
 
 def send_email_alert(episode_num, title, description, main_video_id, shorts_info):
-    main_url = "https:" + f"youtube.com{main_video_id}/edit"
+    main_url = "https:" + "//studio." + "youtube.com" + f"/video/{main_video_id}/edit"
     arc_label = "Teenage Arc (Ep. 26+)" if episode_num >= 26 else "Childhood Arc (Ep. 1–25)"
 
     shorts_lines = "\n".join(
-        [f"  {idx+1}. {s_title}\n     👉 https:" + f"youtube.com{s_id}/edit"
+        [f"  {idx+1}. {s_title}\n     👉 https:" + "//studio." + "youtube.com" + f"/video/{s_id}/edit"
          for idx, (s_title, s_id) in enumerate(shorts_info)]
     )
 
