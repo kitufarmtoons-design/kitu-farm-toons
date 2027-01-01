@@ -14,11 +14,11 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
-GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
-GMAIL_APP_PASSWORD = os.environ["GMAIL_APP_PASSWORD"]
-YT_CLIENT_ID = os.environ["YT_CLIENT_ID"]
-YT_CLIENT_SECRET = os.environ["YT_CLIENT_SECRET"]
-YT_REFRESH_TOKEN = os.environ["YT_REFRESH_TOKEN"]
+GEMINI_API_KEY = os.environ["GEMINI_API_KEY"].strip()
+GMAIL_APP_PASSWORD = os.environ["GMAIL_APP_PASSWORD"].strip()
+YT_CLIENT_ID = os.environ["YT_CLIENT_ID"].strip()
+YT_CLIENT_SECRET = os.environ["YT_CLIENT_SECRET"].strip()
+YT_REFRESH_TOKEN = os.environ["YT_REFRESH_TOKEN"].strip()
 
 NOTIFY_EMAIL = "dudi85529@gmail.com"
 TARGET_MINUTES = 50
