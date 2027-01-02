@@ -1,5 +1,6 @@
 import time
 import os
+import io
 import json
 import math
 import wave
@@ -7,6 +8,8 @@ import asyncio
 import random
 import smtplib
 import subprocess
+import urllib.request
+import urllib.parse
 from email.message import EmailMessage
 from datetime import datetime
 import numpy as np
@@ -129,6 +132,12 @@ def get_audio_envelope(mp3_path):
     return np.abs(samples), len(samples) / 22050.0
 
 def generate_soundtrack(duration_sec, lines_meta, out_wav):
+    # Use real royalty-free cartoon music if uploaded in assets/audio/bgm.mp3
+    custom_bgm = "assets/audio/bgm.mp3"
+    if os.path.exists(custom_bgm):
+        subprocess.run(["ffmpeg", "-y", "-stream_loop", "-1", "-i", custom_bgm, "-t", str(duration_sec), "-af", "volume=0.14", "-c:a", "pcm_s16le", "-ar", "22050", "-ac", "1", out_wav], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+        return
+
     sr = 22050
     total = max(sr, int(duration_sec * sr))
     t = np.arange(total, dtype=np.float32) / sr
@@ -169,6 +178,45 @@ def generate_soundtrack(duration_sec, lines_meta, out_wav):
         wf.setsampwidth(2)
         wf.setframerate(sr)
         wf.writeframes(pcm.tobytes())
+AI_BG_PROMPTS = {
+    "farm": "sunny red wooden farm barn courtyard, green hills, wooden fence, blue sky",
+    "barn_inside": "cozy wooden barn interior, golden hay bales, warm sunbeams through window",
+    "meadow": "lush green wildflower meadow, rolling hills, pastel distant mountains, sunny sky",
+    "stream": "sparkling crystal creek, small arched wooden footbridge, lush green riverbanks",
+    "orchard": "vibrant apple orchard with red apples on trees, cozy wooden treehouse in background",
+    "kitchen": "warm cozy farmhouse kitchen interior, red checkered floor, sunny window, wooden table",
+    "cave": "magical underground crystal cave, glowing cyan and purple gems, rocky cavern",
+    "beach": "bright tropical sandy beach, turquoise ocean waves, sunny sky, palm trees",
+    "snow": "snowy winter pine forest, soft snowdrifts, cozy bright winter daylight",
+    "sunset": "golden hour farm hilltop, dramatic orange and pink sunset sky, warm lighting",
+    "night": "starry night farm campsite, glowing warm campfire, crescent moon, dark blue sky",
+    "rainbow": "emerald green farm valley after rain, bright pastel rainbow arching across sky",
+}
+
+def build_scene_background(base_bg, w, h, scene_idx):
+    sc = SCENE_CATALOG[scene_idx % len(SCENE_CATALOG)]
+    sid = sc["id"]
+    cache_path = f"output/ai_bg_{sid}.jpg"
+
+    if not os.path.exists(cache_path):
+        desc = AI_BG_PROMPTS.get(sid, "sunny colorful farm yard")
+        prompt = f"2D Doraemon anime storybook cartoon background, {desc}, vibrant hand-painted style, clean wide shot, empty scene, no characters, no people, no animals, no text"
+        url = "https:" + "https://pollinations.ai" + urllib.parse.quote(prompt) + f"?width=1280&height=720&nologo=true&seed={100 + scene_idx}"
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                im = Image.open(io.BytesIO(resp.read())).convert("RGB")
+                im.save(cache_path, quality=92)
+        except Exception:
+            pass
+
+    if os.path.exists(cache_path):
+        bg = Image.open(cache_path).convert("RGB").resize((w, h), Image.Resampling.LANCZOS)
+        bg = ImageEnhance.Color(bg).enhance(1.12).filter(ImageFilter.GaussianBlur(1.2)).convert("RGBA")
+        return bg, sc
+
+    bg = ImageEnhance.Color(base_bg.convert("RGB").resize((w, h), Image.Resampling.LANCZOS)).enhance(1.20)
+    return bg.filter(ImageFilter.GaussianBlur(1.2)).convert("RGBA"), sc
 
 def remove_bg_floodfill(im):
     im = im.convert("RGBA")
@@ -206,108 +254,6 @@ def load_character_expressions(prefix):
         p = f"assets/{prefix}_{s}.jpeg"
         out[s] = remove_bg_floodfill(Image.open(p)) if os.path.exists(p) else (c_img if s == "sad" else o_img)
     return out
-def draw_gradient_hills(w, h, top_c, bot_c, h1_c, h2_c, g_c):
-    bg = Image.new("RGBA", (w, h), (0, 0, 0, 255))
-    d = ImageDraw.Draw(bg)
-    for y in range(h):
-        k = y / max(1, h - 1)
-        r = int(top_c[0] * (1 - k) + bot_c[0] * k)
-        g = int(top_c[1] * (1 - k) + bot_c[1] * k)
-        b = int(top_c[2] * (1 - k) + bot_c[2] * k)
-        d.line([(0, y), (w, y)], fill=(r, g, b, 255))
-    d.ellipse((-int(w * 0.15), int(h * 0.44), int(w * 0.65), int(h * 0.92)), fill=h1_c)
-    d.ellipse((int(w * 0.30), int(h * 0.42), int(w * 1.18), int(h * 0.94)), fill=h1_c)
-    d.ellipse((-int(w * 0.10), int(h * 0.56), int(w * 0.75), int(h * 1.05)), fill=h2_c)
-    d.ellipse((int(w * 0.35), int(h * 0.58), int(w * 1.15), int(h * 1.08)), fill=h2_c)
-    d.rectangle((0, int(h * 0.74), w, h), fill=g_c)
-    return bg
-
-def build_scene_background(base_bg, w, h, scene_idx):
-    sc = SCENE_CATALOG[scene_idx % len(SCENE_CATALOG)]
-    sid = sc["id"]
-    if sid == "farm":
-        bg = ImageEnhance.Color(base_bg.convert("RGB").resize((w, h), Image.Resampling.LANCZOS)).enhance(1.22).convert("RGBA")
-        d = ImageDraw.Draw(bg)
-        d.ellipse((int(w * 0.16) - 60, int(h * 0.14) - 60, int(w * 0.16) + 60, int(h * 0.14) + 60), fill=(255, 245, 150, 125))
-        d.ellipse((int(w * 0.16) - 34, int(h * 0.14) - 34, int(w * 0.16) + 34, int(h * 0.14) + 34), fill=(255, 250, 205, 225))
-    elif sid == "barn_inside":
-        bg = Image.new("RGBA", (w, h), (118, 68, 36, 255))
-        d = ImageDraw.Draw(bg)
-        pw = max(60, w // 18)
-        for px in range(0, w, pw):
-            sh = 108 + ((px // pw) % 3) * 10
-            d.rectangle((px, 0, px + pw - 4, h), fill=(sh, int(sh * 0.58), int(sh * 0.32), 255))
-        d.rectangle((0, 0, w, int(h * 0.20)), fill=(74, 40, 18, 255))
-        wx = int(w * 0.42)
-        d.rectangle((wx, int(h * 0.26), wx + int(w * 0.16), int(h * 0.48)), fill=(255, 238, 170, 255), outline=(64, 34, 16, 255), width=10)
-        d.rectangle((0, int(h * 0.74), w, h), fill=(156, 102, 52, 255))
-        for bx, by, bw, bh in [(int(w * 0.04), int(h * 0.62), 230, 140), (int(w * 0.76), int(h * 0.60), 250, 155)]:
-            d.rounded_rectangle((bx, by, bx + bw, by + bh), radius=16, fill=(235, 192, 68, 255), outline=(175, 130, 32, 255), width=5)
-    elif sid == "kitchen":
-        bg = Image.new("RGBA", (w, h), (255, 242, 214, 255))
-        d = ImageDraw.Draw(bg)
-        d.rectangle((0, int(h * 0.48), w, int(h * 0.74)), fill=(215, 175, 130, 255))
-        wx = int(w * 0.38)
-        d.rectangle((wx, int(h * 0.14), wx + int(w * 0.24), int(h * 0.42)), fill=(165, 225, 255, 255), outline=(255, 255, 255, 255), width=12)
-        for ty in range(int(h * 0.74), h, 75):
-            for tx in range(0, w, 75):
-                d.rectangle((tx, ty, tx + 75, ty + 75), fill=((225, 85, 75, 255) if ((tx // 75 + ty // 75) % 2 == 0) else (255, 250, 240, 255)))
-    elif sid == "cave":
-        bg = Image.new("RGBA", (w, h), (24, 20, 46, 255))
-        d = ImageDraw.Draw(bg)
-        d.ellipse((int(w * 0.06), int(h * 0.06), int(w * 0.94), int(h * 0.90)), fill=(44, 38, 76, 255))
-        d.rectangle((0, int(h * 0.74), w, h), fill=(34, 30, 60, 255))
-        for cx_p, col in [(int(w * 0.08), (75, 245, 255, 235)), (int(w * 0.48), (210, 110, 255, 235)), (int(w * 0.88), (95, 255, 185, 235))]:
-            cy_p = int(h * 0.74)
-            d.ellipse((cx_p - 65, cy_p - 80, cx_p + 65, cy_p + 30), fill=(col[0], col[1], col[2], 65))
-            d.polygon([(cx_p - 22, cy_p), (cx_p, cy_p - 75), (cx_p + 22, cy_p)], fill=col)
-    elif sid == "beach":
-        bg = Image.new("RGBA", (w, h), (75, 195, 255, 255))
-        d = ImageDraw.Draw(bg)
-        d.rectangle((0, int(h * 0.48), w, int(h * 0.68)), fill=(32, 168, 235, 255))
-        d.ellipse((-int(w * 0.1), int(h * 0.63), int(w * 1.1), int(h * 0.73)), fill=(225, 250, 255, 255))
-        d.ellipse((-int(w * 0.1), int(h * 0.66), int(w * 1.1), int(h * 1.15)), fill=(248, 222, 148, 255))
-    elif sid == "snow":
-        bg = draw_gradient_hills(w, h, (135, 195, 242), (225, 242, 255), (218, 234, 248, 255), (236, 245, 255, 255), (245, 250, 255, 255))
-        d = ImageDraw.Draw(bg)
-        for tx in [int(w * 0.14), int(w * 0.48), int(w * 0.85)]:
-            d.rectangle((tx - 16, int(h * 0.56), tx + 16, int(h * 0.74)), fill=(110, 68, 38, 255))
-            d.polygon([(tx, int(h * 0.28)), (tx - 110, int(h * 0.58)), (tx + 110, int(h * 0.58))], fill=(42, 128, 78, 255))
-    elif sid == "stream":
-        bg = draw_gradient_hills(w, h, (78, 188, 255), (205, 245, 255), (95, 192, 112, 255), (75, 174, 92, 255), (84, 184, 94, 255))
-        d = ImageDraw.Draw(bg)
-        d.polygon([(int(w * 0.36), int(h * 0.62)), (int(w * 0.62), int(h * 0.62)), (int(w * 0.85), h), (int(w * 0.18), h)], fill=(56, 178, 245, 255))
-        d.rounded_rectangle((int(w * 0.26), int(h * 0.67), int(w * 0.74), int(h * 0.71)), radius=12, fill=(168, 104, 52, 255), outline=(105, 60, 25, 255), width=4)
-    elif sid == "orchard":
-        bg = draw_gradient_hills(w, h, (82, 186, 252), (205, 245, 225), (96, 188, 92, 255), (76, 168, 72, 255), (88, 182, 76, 255))
-        d = ImageDraw.Draw(bg)
-        for tx in [int(w * 0.14), int(w * 0.84)]:
-            d.rectangle((tx - 26, int(h * 0.42), tx + 26, int(h * 0.78)), fill=(128, 76, 38, 255))
-            d.ellipse((tx - 150, int(h * 0.14), tx + 150, int(h * 0.52)), fill=(56, 158, 62, 255))
-            for ax, ay in [(tx - 55, int(h * 0.28)), (tx + 50, int(h * 0.32)), (tx, int(h * 0.22))]:
-                d.ellipse((ax - 13, ay - 13, ax + 13, ay + 13), fill=(238, 48, 48, 255))
-    elif sid == "sunset":
-        bg = draw_gradient_hills(w, h, (238, 92, 68), (255, 212, 118), (156, 98, 64, 255), (124, 78, 48, 255), (136, 86, 52, 255))
-        d = ImageDraw.Draw(bg)
-        d.ellipse((int(w * 0.50) - 85, int(h * 0.46) - 85, int(w * 0.50) + 85, int(h * 0.46) + 85), fill=(255, 242, 165, 230))
-    elif sid == "night":
-        bg = draw_gradient_hills(w, h, (14, 22, 58), (38, 58, 112), (28, 54, 48, 255), (22, 44, 38, 255), (26, 50, 42, 255))
-        d = ImageDraw.Draw(bg)
-        d.ellipse((int(w * 0.80) - 42, int(h * 0.15) - 42, int(w * 0.80) + 42, int(h * 0.15) + 42), fill=(255, 248, 200, 245))
-        cx, cy = int(w * 0.48), int(h * 0.76)
-        d.polygon([(cx - 24, cy + 12), (cx, cy - 38), (cx + 24, cy + 12)], fill=(255, 115, 35, 245))
-        d.polygon([(cx - 13, cy + 12), (cx, cy - 22), (cx + 13, cy + 12)], fill=(255, 230, 80, 255))
-    elif sid == "rainbow":
-        bg = draw_gradient_hills(w, h, (72, 184, 252), (195, 242, 255), (84, 194, 92, 255), (66, 174, 74, 255), (76, 186, 82, 255))
-        rb = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-        rbd = ImageDraw.Draw(rb)
-        for idx, col in enumerate([(255, 85, 85, 115), (255, 185, 65, 115), (255, 240, 85, 115), (95, 225, 115, 115), (85, 175, 255, 115)]):
-            pad = idx * 18
-            rbd.arc((int(w * 0.12) + pad, int(h * 0.10) + pad, int(w * 0.88) - pad, int(h * 0.95) - pad), start=180, end=360, fill=col, width=18)
-        bg = Image.alpha_composite(bg, rb)
-    else:
-        bg = draw_gradient_hills(w, h, (68, 178, 252), (195, 242, 255), (102, 196, 98, 255), (78, 178, 76, 255), (86, 188, 78, 255))
-    return bg.filter(ImageFilter.GaussianBlur(1.2)), sc
 def rig_character_sprite(sp, target_h, flip=False):
     ratio = target_h / max(1, sp.height)
     nw, nh = max(20, int(sp.width * ratio)), max(40, target_h)
@@ -429,7 +375,7 @@ def create_thumbnail(bg_img, sprites, is_teen, hook, out_jpg):
     except TypeError:
         d.text((388, 72), lbl, fill=(255, 242, 55, 255))
     Image.alpha_composite(canvas, ov).convert("RGB").save(out_jpg, quality=94)
-def render_segment(lines_data, is_teen, bg_img, sprites, out_mp4, vertical=False, scene_idx=0, ch_label=""):
+def render_segment(lines_data, is_teen, bg_img, sprites, out_mp4, vertical=False, scene_idx=0, ch_label="", max_sec=None):
     w, h = (1080, 1920) if vertical else (1920, 1080)
     bg_base, sc = build_scene_background(bg_img, int(w * 1.15), int(h * 1.15), scene_idx)
     v_wav, b_wav, c_wav, l_txt = out_mp4 + ".v.wav", out_mp4 + ".b.wav", out_mp4 + ".wav", out_mp4 + ".txt"
@@ -445,13 +391,19 @@ def render_segment(lines_data, is_teen, bg_img, sprites, out_mp4, vertical=False
     generate_soundtrack(cur_t + 0.5, meta, b_wav)
     subprocess.run(["ffmpeg", "-y", "-i", v_wav, "-i", b_wav, "-filter_complex", "[0:a][1:a]amix=inputs=2:duration=first:weights=1 0.85[a]", "-map", "[a]", "-c:a", "pcm_s16le", "-ar", "22050", "-ac", "1", c_wav], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
 
-    proc = subprocess.Popen(["ffmpeg", "-y", "-f", "rawvideo", "-vcodec", "rawvideo", "-s", f"{w}x{h}", "-pix_fmt", "rgb24", "-r", str(FPS), "-i", "-", "-i", c_wav, "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-c:a", "aac", "-b:a", "160k", "-shortest", out_mp4], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    ff_cmd = ["ffmpeg", "-y", "-f", "rawvideo", "-vcodec", "rawvideo", "-s", f"{w}x{h}", "-pix_fmt", "rgb24", "-r", str(FPS), "-i", "-", "-i", c_wav]
+    if max_sec:
+        ff_cmd += ["-t", str(max_sec)]
+    ff_cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-c:a", "aac", "-b:a", "160k", "-shortest", out_mp4]
+    proc = subprocess.Popen(ff_cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     k_key = "kitu_teen" if is_teen else "kitu_child"
     ch_h = int(h * (0.37 if vertical else 0.54))
     chunk_sz = int(22050 / FPS)
     k_rigs = {s: rig_character_sprite(sprites[k_key][s], ch_h, False) for s in EXPRESSION_STATES}
     g_cache, sh_cache = {}, {}
+    max_frames = int(max_sec * FPS) if max_sec else 999999
+    written = 0
 
     def get_shadow(sw):
         if sw not in sh_cache:
@@ -461,6 +413,8 @@ def render_segment(lines_data, is_teen, bg_img, sprites, out_mp4, vertical=False
         return sh_cache[sw]
 
     for l_idx, it in enumerate(lines_data):
+        if written >= max_frames:
+            break
         sp = it.get("speaker", "kitu")
         gu = it.get("guest", "barnaby")
         if gu not in sprites:
@@ -478,6 +432,8 @@ def render_segment(lines_data, is_teen, bg_img, sprites, out_mp4, vertical=False
         w_frames = int(FPS * (1.1 if l_idx == 0 else 0.75))
 
         for f_idx in range(n_frames):
+            if written >= max_frames:
+                break
             t = f_idx / float(FPS)
             prog = 0.5 - 0.5 * math.cos(math.pi * (f_idx / max(1.0, float(n_frames))))
             ck = env[f_idx * chunk_sz:(f_idx + 1) * chunk_sz]
@@ -491,25 +447,6 @@ def render_segment(lines_data, is_teen, bg_img, sprites, out_mp4, vertical=False
             px = max(0, min(bw - w, int((bw - w) * p_rat)))
             py = max(0, min(bh - h, int((bh - h) * 0.55)))
             canvas = bg_f.crop((px, py, px + w, py + h))
-
-            fx = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-            fd = ImageDraw.Draw(fx)
-            if sc["mode"] == "snow":
-                for i in range(16):
-                    sx = int(w * ((i * 0.07 + math.sin(t + i) * 0.03) % 1.0))
-                    sy = int(h * ((i * 0.09 + t * 0.14) % 1.0))
-                    fd.ellipse((sx - 5, sy - 5, sx + 5, sy + 5), fill=(255, 255, 255, 225))
-            elif sc["mode"] == "night":
-                for i in range(12):
-                    fx_x = int(w * ((i * 0.13 + math.sin(t + i) * 0.03) % 1.0))
-                    fx_y = int(h * (0.45 + ((i * 0.07 + math.cos(t * 1.4 + i) * 0.04) % 0.42)))
-                    fd.ellipse((fx_x - 6, fx_y - 6, fx_x + 6, fx_y + 6), fill=(220, 255, 110, 220))
-            elif sc["mode"] == "day":
-                for c in range(3):
-                    cx = int(((l_idx * 310 + f_idx * (1.5 + c * 0.4) + c * 620) % (w + 320)) - 160)
-                    cy = int(h * (0.08 + c * 0.05))
-                    fd.ellipse((cx, cy, cx + 220, cy + 70), fill=(255, 255, 255, 145))
-            canvas = Image.alpha_composite(canvas, fx)
 
             walking = walk_on and (f_idx < w_frames)
             ease = 1.0 - (1.0 - min(1.0, f_idx / max(1.0, float(w_frames)))) ** 2
@@ -541,9 +478,30 @@ def render_segment(lines_data, is_teen, bg_img, sprites, out_mp4, vertical=False
 
             canvas = draw_subtitle(canvas, it.get("text", ""), w, h, vertical)
             proc.stdin.write(canvas.convert("RGB").tobytes())
+            written += 1
 
     proc.stdin.close()
     proc.wait()
+def render_ten_sec_short(lines_data, is_teen, bg_img, sprites, out_mp4, scene_idx, short_num):
+    # If you drop a free 10s Kling or Google Flow clip into assets/kling_shorts/short_1.mp4 ... short_5.mp4, mix it with your voices & music!
+    for folder in ["assets/kling_shorts", "assets/flow_shorts"]:
+        clip_path = f"{folder}/short_{short_num}.mp4"
+        if os.path.exists(clip_path):
+            v_wav, b_wav, c_wav, l_txt = out_mp4 + ".v.wav", out_mp4 + ".b.wav", out_mp4 + ".wav", out_mp4 + ".txt"
+            meta, cur_t = [], 0.0
+            for it in lines_data:
+                _, dur = get_audio_envelope(it["audio"])
+                meta.append((cur_t, it.get("emotion", "neutral")))
+                cur_t += dur
+            with open(l_txt, "w", encoding="utf-8") as f:
+                for it in lines_data:
+                    f.write(f"file '{os.path.abspath(it['audio'])}'\n")
+            subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", l_txt, "-c:a", "pcm_s16le", "-ar", "22050", "-ac", "1", v_wav], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            generate_soundtrack(10.5, meta, b_wav)
+            subprocess.run(["ffmpeg", "-y", "-i", v_wav, "-i", b_wav, "-filter_complex", "[0:a][1:a]amix=inputs=2:duration=first:weights=1 0.85[a]", "-map", "[a]", "-c:a", "pcm_s16le", "-ar", "22050", "-ac", "1", c_wav], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            subprocess.run(["ffmpeg", "-y", "-stream_loop", "-1", "-i", clip_path, "-i", c_wav, "-t", "10", "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-c:a", "aac", "-b:a", "160k", "-shortest", out_mp4], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            return
+    render_segment(lines_data, is_teen, bg_img, sprites, out_mp4, vertical=True, scene_idx=scene_idx, max_sec=10)
 
 def upload_to_youtube(video_path, title, description, tags, thumb_path=None):
     creds = Credentials(
@@ -576,7 +534,7 @@ def send_email_alert(ep_num, ep_title, main_id, shorts_info):
     msg["To"] = RECEIVER_EMAIL
     m_url = "https:" + "//studio." + "youtube.com" + f"/video/{main_id}/edit"
     s_lines = "\n".join([f"  {i + 1}. {t}\n     https:" + "//studio." + "youtube.com" + f"/video/{sid}/edit" for i, (t, sid) in enumerate(shorts_info)])
-    msg.set_content(f"Kitu Farm Toons Ep #{ep_num} uploaded as Private Drafts!\n\nMain Episode ({ep_title}):\n{m_url}\n\n5 Vertical Shorts:\n{s_lines}\n")
+    msg.set_content(f"Kitu Farm Toons Ep #{ep_num} uploaded as Private Drafts!\n\nMain Episode ({ep_title}):\n{m_url}\n\n5 Vertical Shorts (10s each):\n{s_lines}\n")
     with smtplib.SMTP_SSL("smtp." + "gmail.com", 465) as srv:
         srv.login(SENDER_EMAIL, GMAIL_APP_PASSWORD)
         srv.send_message(msg)
@@ -595,7 +553,6 @@ async def build_all_audio(all_ch, is_teen):
             tasks.append(create_voice_line(ln["text"], VOICE_CAST[vk], mp3))
             idx += 1
     await asyncio.gather(*tasks)
-
 def main():
     os.makedirs("output", exist_ok=True)
     history = load_history()
@@ -641,14 +598,20 @@ def main():
     ep_mp4 = f"output/episode_{ep_num}.mp4"
     subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "output/chapters.txt", "-c", "copy", ep_mp4], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
 
-    main_id = upload_to_youtube(ep_mp4, f"{ep_title} | Kitu Farm Toons Ep #{ep_num} (Full Kids Cartoon)", f"{summary}\n#KituFarmToons #KidsCartoon #Animation #CartoonForKids", ["Kitu Farm Toons", "kids cartoon", "cartoon for kids", "funny animal cartoon"], thumb_jpg)
+    main_id = upload_to_youtube(
+        ep_mp4,
+        f"{ep_title} | Kitu Farm Toons Ep #{ep_num} (Full Kids Cartoon)",
+        f"{summary}\n#KituFarmToons #KidsCartoon #Animation #CartoonForKids",
+        ["Kitu Farm Toons", "kids cartoon", "cartoon for kids", "funny animal cartoon"],
+        thumb_jpg
+    )
 
     shorts = []
     for s_i in range(min(5, len(all_ch))):
         pk = (s_i * 3) if (s_i * 3) < len(all_ch) else s_i
         cd = all_ch[pk]
         s_mp4 = f"output/short_{s_i + 1}.mp4"
-        render_segment(cd["lines"][:6], is_teen, bg_img, sprites, s_mp4, True, cd.get("scene_idx", pk))
+        render_ten_sec_short(cd["lines"][:4], is_teen, bg_img, sprites, s_mp4, cd.get("scene_idx", pk), s_i + 1)
         s_title = f"{cd.get('short_hook', f'Kitu Funny Moment #{s_i + 1}')} #Shorts #KituFarmToons"
         s_id = upload_to_youtube(s_mp4, s_title, f"{s_title} - Ep #{ep_num}\n#Shorts #KidsCartoon #FunnyCartoon", ["Shorts", "Kitu Farm Toons", "cartoon for kids"])
         shorts.append((s_title, s_id))
